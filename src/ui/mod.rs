@@ -292,10 +292,14 @@ impl eframe::App for App {
                         ui.add(
                             egui::ProgressBar::new(self.scan_progress as f32 / 254.0)
                                 .fill(deep_green())
-                                .text(format!(
-                                    "Scanning addresses 1–254 · {} / 254 · typically 20–25 seconds",
-                                    self.scan_progress
-                                ))
+                                .text(
+                                    RichText::new(format!(
+                                        "Scanning addresses 1–254 · {} / 254 · typically 20–25 seconds",
+                                        self.scan_progress
+                                    ))
+                                    .color(Color32::WHITE)
+                                    .strong(),
+                                )
                                 .desired_width(ui.available_width()),
                         );
                     }
