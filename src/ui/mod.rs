@@ -68,6 +68,9 @@ impl eframe::App for App {
                     };
                 }
                 Event::Reading(address, moisture, temperature, ec, salinity, tds) => {
+                    if self.run_mode == Some(crate::app::RunMode::Acquire) {
+                        self.readings_captured = self.readings_captured.saturating_add(1);
+                    }
                     if let Some(sensor) = self.sensors.iter_mut().find(|s| s.address == address) {
                         sensor.moisture = Some(moisture);
                         sensor.temperature = Some(temperature);
@@ -93,7 +96,13 @@ impl eframe::App for App {
                     }
                     self.message = format!("Sensor {address} read failed: {error}");
                 }
-                Event::RunState(mode) => self.run_mode = mode,
+                Event::RunState(mode) => {
+                    self.run_mode = mode;
+                    self.run_started = mode.map(|_| Instant::now());
+                    if mode == Some(crate::app::RunMode::Acquire) {
+                        self.readings_captured = 0;
+                    }
+                }
                 Event::SensorSettingsRead(address, result)
                     if self.settings_address == Some(address) =>
                 {
@@ -180,6 +189,15 @@ impl eframe::App for App {
             }
         }
 
+        if ctx.input(|input| input.key_pressed(egui::Key::Space)) && !ctx.wants_keyboard_input() {
+            match self.run_mode {
+                None => self.start(crate::app::RunMode::Read),
+                Some(crate::app::RunMode::Read) => {
+                    let _ = self.tx.send(crate::worker::Command::Stop);
+                }
+                Some(crate::app::RunMode::Acquire) => {}
+            }
+        }
         theme::apply(ctx);
 
         egui::TopBottomPanel::top("header").show(ctx, |ui| {

@@ -24,6 +24,9 @@ pub(crate) fn cream() -> Color32 {
 pub(crate) fn danger() -> Color32 {
     Color32::from_rgb(176, 45, 38)
 }
+pub(crate) fn warning() -> Color32 {
+    Color32::from_rgb(138, 75, 8)
+}
 pub(crate) fn muted_text() -> Color32 {
     Color32::from_rgb(83, 77, 70)
 }

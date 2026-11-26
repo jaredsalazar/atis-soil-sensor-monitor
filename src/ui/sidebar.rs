@@ -147,50 +147,113 @@ impl App {
 
         ui.add_space(theme::spacing::SM);
         ui.heading("Collection");
-        ui.label(format!("Polling interval: {} ms", self.poll_interval_ms));
+        ui.label(format!(
+            "Polling interval: {}",
+            format_interval(self.poll_interval_ms)
+        ));
+        ui.horizontal_wrapped(|ui| {
+            for (label, interval) in [
+                ("0.5 s", 500),
+                ("1 s", 1_000),
+                ("5 s", 5_000),
+                ("30 s", 30_000),
+                ("1 min", 60_000),
+            ] {
+                if ui
+                    .selectable_label(self.poll_interval_ms == interval, label)
+                    .clicked()
+                {
+                    self.poll_interval_ms = interval;
+                    if self.run_mode.is_some() {
+                        let _ = self
+                            .tx
+                            .send(Command::UpdateInterval(Duration::from_millis(interval)));
+                    }
+                }
+            }
+        });
         let interval_changed = ui
-            .add(egui::Slider::new(&mut self.poll_interval_ms, 250..=10_000).suffix(" ms"))
+            .add(egui::Slider::new(&mut self.poll_interval_ms, 250..=60_000).suffix(" ms"))
             .changed();
         if interval_changed && self.run_mode.is_some() {
             let _ = self.tx.send(Command::UpdateInterval(Duration::from_millis(
                 self.poll_interval_ms,
             )));
         }
+
+        let selected_count = self.selected_addresses().len();
+        let estimated_min_ms = if selected_count == 0 {
+            0
+        } else {
+            let per_sensor_ms = (40_000_u64 / self.baud.max(1) as u64).saturating_add(50);
+            per_sensor_ms.saturating_mul(selected_count as u64)
+        };
+        if self.run_mode.is_some()
+            && estimated_min_ms > 0
+            && self.poll_interval_ms < estimated_min_ms
+        {
+            ui.colored_label(theme::warning(), format!("Polling may be too fast for {selected_count} sensor(s)."))
+                .on_hover_text(format!("Allow about {estimated_min_ms} ms per polling cycle at {} baud. The estimate includes Modbus traffic and turnaround time; actual sensor response time can vary.", self.baud));
+        }
+
         match self.run_mode {
             None => {
                 if ui
-                    .add_enabled(!self.scanning, brand_button("▶  Read sensors"))
+                    .add_enabled(!self.scanning, brand_button("▶  Live preview"))
+                    .on_hover_text("View current readings without saving them. Shortcut: Space.")
                     .clicked()
                 {
                     self.start(RunMode::Read);
                 }
                 if ui
-                    .add_enabled(!self.scanning, brand_button("●  Acquire data"))
+                    .add_enabled(!self.scanning, egui::Button::new("●  Record to CSV"))
+                    .on_hover_text("Append each sensor reading to a new CSV file.")
                     .clicked()
                 {
                     self.start(RunMode::Acquire);
                 }
             }
-            Some(RunMode::Read) => {
-                ui.label(
-                    RichText::new("● LIVE READING")
-                        .color(theme::bright_green())
-                        .strong(),
-                );
-                if ui.button("Stop reading").clicked() {
+            Some(mode) => {
+                ui.ctx().request_repaint_after(Duration::from_millis(100));
+                let elapsed = self
+                    .run_started
+                    .map(|started| started.elapsed().as_secs())
+                    .unwrap_or(0);
+                let pulse =
+                    ((elapsed as f32 * std::f32::consts::TAU).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
+                let dot_color = match mode {
+                    RunMode::Read => theme::bright_green(),
+                    RunMode::Acquire => theme::danger(),
+                };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("●").color(dot_color.gamma_multiply(0.5 + pulse * 0.5)));
+                    let label = if mode == RunMode::Read {
+                        "Reading"
+                    } else {
+                        "Recording"
+                    };
+                    ui.strong(format!("{label}… {:02}:{:02}", elapsed / 60, elapsed % 60));
+                });
+                if mode == RunMode::Acquire {
+                    ui.label(format!("Readings captured: {}", self.readings_captured));
+                    ui.label(
+                        RichText::new(&self.csv_path)
+                            .color(theme::muted_text())
+                            .small(),
+                    )
+                    .on_hover_text(&self.csv_path);
+                }
+                if ui
+                    .add(
+                        egui::Button::new("■  Stop")
+                            .fill(theme::danger())
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(egui::vec2(ui.available_width(), 36.0)),
+                    )
+                    .clicked()
+                {
                     let _ = self.tx.send(Command::Stop);
                 }
-            }
-            Some(RunMode::Acquire) => {
-                ui.label(
-                    RichText::new("● RECORDING CSV")
-                        .color(theme::danger())
-                        .strong(),
-                );
-                if ui.button("Stop and save").clicked() {
-                    let _ = self.tx.send(Command::Stop);
-                }
-                ui.small(self.csv_path.clone());
             }
         }
 
@@ -228,5 +291,15 @@ impl App {
             });
         ui.add_space(theme::spacing::SM);
         ui.label(RichText::new(&self.message).color(theme::muted_text()));
+    }
+}
+
+fn format_interval(milliseconds: u64) -> String {
+    if milliseconds.is_multiple_of(60_000) {
+        format!("{} min", milliseconds / 60_000)
+    } else if milliseconds.is_multiple_of(1_000) {
+        format!("{} s", milliseconds / 1_000)
+    } else {
+        format!("{milliseconds} ms")
     }
 }
