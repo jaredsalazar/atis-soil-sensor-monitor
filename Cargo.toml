@@ -1,0 +1,13 @@
+[package]
+name = "soil-rs485-monitor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+chrono = { version = "0.4", features = ["clock"] }
+eframe = "0.29"
+egui = "0.29"
+serialport = "4.6"
+rfd = "0.18"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
