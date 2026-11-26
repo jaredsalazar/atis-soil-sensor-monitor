@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, RichText};
 
 use crate::{
-    app::{App, ChartValue, ColorMode, RunMode},
+    app::{App, ChartValue, ColorMode, Fields, RunMode, Sensor},
     ui::{
         chart::draw_trend,
         theme::{self, brand_button, deep_green},
@@ -50,75 +50,50 @@ impl App {
             if selected_count == 0 {
                 ui.label("Select one or more sensors from the sidebar.");
             } else {
-                egui::ScrollArea::horizontal().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for sensor in self.sensors.iter().filter(|sensor| sensor.selected) {
-                            let mut metrics = Vec::new();
-                            if self.fields.moisture {
-                                metrics.push((
-                                    "Moisture (%)",
-                                    sensor.moisture.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()),
-                                    if self.color_mode == ColorMode::Sensor { sensor.color } else { self.moisture_color },
-                                ));
+                let selected: Vec<_> = self.sensors.iter().filter(|sensor| sensor.selected).collect();
+                let available = ui.available_width().max(240.0);
+                let gap = theme::spacing::MD;
+                let min_card_width = 270.0;
+                let columns = (((available + gap) / (min_card_width + gap)).floor() as usize)
+                    .max(1)
+                    .min(selected.len())
+                    .min(4);
+                let card_width = (available - gap * columns.saturating_sub(1) as f32) / columns as f32;
+                let card_height = 164.0;
+                let colors = [self.moisture_color, self.temperature_color, self.ec_color, self.salinity_color, self.tds_color];
+                egui::Grid::new("sensor_reading_cards")
+                    .num_columns(columns)
+                    .spacing(egui::vec2(gap, gap))
+                    .show(ui, |ui| {
+                        for (index, sensor) in selected.iter().enumerate() {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(card_width, card_height),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |cell| show_sensor_card(
+                                    cell,
+                                    sensor,
+                                    SensorCardOptions {
+                                        fields: self.fields,
+                                        color_mode: self.color_mode,
+                                        value_colors: colors,
+                                        is_running: self.run_mode.is_some(),
+                                        poll_interval_ms: self.poll_interval_ms,
+                                        size: egui::vec2(card_width, card_height),
+                                    },
+                                ),
+                            );
+                            if (index + 1) % columns == 0 {
+                                ui.end_row();
                             }
-                            if self.fields.temperature {
-                                metrics.push((
-                                    "Temp (°C)",
-                                    sensor.temperature.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()),
-                                    if self.color_mode == ColorMode::Sensor { sensor.color } else { self.temperature_color },
-                                ));
-                            }
-                            if self.fields.ec {
-                                metrics.push((
-                                    "EC (µS/cm)",
-                                    sensor.ec.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
-                                    if self.color_mode == ColorMode::Sensor { sensor.color } else { self.ec_color },
-                                ));
-                            }
-                            if self.fields.salinity {
-                                metrics.push((
-                                    "Salinity",
-                                    sensor.salinity.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
-                                    if self.color_mode == ColorMode::Sensor { sensor.color } else { self.salinity_color },
-                                ));
-                            }
-                            if self.fields.tds {
-                                metrics.push((
-                                    "TDS",
-                                    sensor.tds.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
-                                    if self.color_mode == ColorMode::Sensor { sensor.color } else { self.tds_color },
-                                ));
-                            }
-                            let content_width = match metrics.len() {
-                                0 | 1 => 134.0,
-                                2 => 164.0,
-                                _ => 212.0,
-                            };
-                            egui::Frame::group(ui.style()).show(ui, |ui| {
-                                ui.set_width(content_width);
-                                ui.horizontal(|ui| {
-                                    ui.label(RichText::new("●").color(sensor.color));
-                                    ui.label(RichText::new(&sensor.name).strong());
-                                    ui.small(format!("0x{:02X}", sensor.address));
-                                });
-                                ui.separator();
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                ui.horizontal_wrapped(|ui| {
-                                    for (title, value, color) in &metrics {
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(68.0, 42.0),
-                                            egui::Layout::top_down(egui::Align::Min),
-                                            |ui| reading_digit(ui, title, value, *color),
-                                        );
-                                    }
-                                });
-                            });
                         }
                     });
-                });
             }
 
-            ui.small("Measurement note: the manual recommends soil moisture above about 20% for representative soil conductivity readings. Shade the sensor from direct sunlight to reduce heating that can affect temperature readings.");
+            egui::CollapsingHeader::new("Measurement note")
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.label("The manual recommends soil moisture above about 20% for representative soil conductivity readings. Shade the sensor from direct sunlight to reduce heating that can affect temperature readings.");
+                });
 
             ui.add_space(theme::spacing::SM);
             if self.fields.moisture || self.fields.temperature || self.fields.ec {
@@ -273,6 +248,169 @@ impl App {
     }
 }
 
+struct SensorCardOptions {
+    fields: Fields,
+    color_mode: ColorMode,
+    value_colors: [Color32; 5],
+    is_running: bool,
+    poll_interval_ms: u64,
+    size: egui::Vec2,
+}
+
+fn show_sensor_card(ui: &mut egui::Ui, sensor: &Sensor, options: SensorCardOptions) {
+    let (status, status_color) =
+        sensor_status(sensor, options.is_running, options.poll_interval_ms);
+    let card = egui::Frame::none()
+        .fill(Color32::WHITE)
+        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+        .rounding(egui::Rounding::same(theme::CORNER_RADIUS))
+        .inner_margin(egui::Margin::symmetric(
+            theme::spacing::MD,
+            theme::spacing::SM,
+        ))
+        .show(ui, |card| {
+            card.set_min_size(options.size - egui::vec2(26.0, 20.0));
+            card.horizontal(|ui| {
+                ui.label(RichText::new("●").color(sensor.color).strong());
+                ui.strong(&sensor.name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("0x{:02X}", sensor.address))
+                            .color(theme::muted_text()),
+                    );
+                });
+            });
+            card.separator();
+            let metrics = sensor_metrics(
+                sensor,
+                options.fields,
+                options.color_mode,
+                options.value_colors,
+            );
+            card.horizontal_wrapped(|ui| {
+                for (title, value, color) in metrics {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(82.0, 44.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |metric| {
+                            metric.label(RichText::new(title).color(theme::muted_text()).small());
+                            metric.label(
+                                RichText::new(value)
+                                    .size(theme::FONT_VALUE)
+                                    .strong()
+                                    .color(color),
+                            );
+                        },
+                    );
+                }
+            });
+            card.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("●").color(status_color));
+                    ui.label(RichText::new(status).color(status_color).strong());
+                });
+            });
+        });
+    let rect = card.response.rect;
+    let strip = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() + theme::CORNER_RADIUS),
+        egui::pos2(rect.left() + 4.0, rect.bottom() - theme::CORNER_RADIUS),
+    );
+    ui.painter().rect_filled(strip, 0.0, sensor.color);
+}
+
+fn sensor_metrics(
+    sensor: &Sensor,
+    fields: Fields,
+    color_mode: ColorMode,
+    colors: [Color32; 5],
+) -> Vec<(&'static str, String, Color32)> {
+    let sensor_color = sensor.color;
+    let color = |index| {
+        if color_mode == ColorMode::Sensor {
+            sensor_color
+        } else {
+            colors[index]
+        }
+    };
+    let mut metrics = Vec::new();
+    if fields.moisture {
+        metrics.push((
+            "Moisture (%)",
+            sensor
+                .moisture
+                .map(|v| format!("{v:.1}"))
+                .unwrap_or_else(|| "—".into()),
+            color(0),
+        ));
+    }
+    if fields.temperature {
+        metrics.push((
+            "Temp (°C)",
+            sensor
+                .temperature
+                .map(|v| format!("{v:.1}"))
+                .unwrap_or_else(|| "—".into()),
+            color(1),
+        ));
+    }
+    if fields.ec {
+        metrics.push((
+            "EC (µS/cm)",
+            sensor
+                .ec
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".into()),
+            color(2),
+        ));
+    }
+    if fields.salinity {
+        metrics.push((
+            "Salinity",
+            sensor
+                .salinity
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".into()),
+            color(3),
+        ));
+    }
+    if fields.tds {
+        metrics.push((
+            "TDS",
+            sensor
+                .tds
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".into()),
+            color(4),
+        ));
+    }
+    metrics
+}
+
+fn sensor_status(
+    sensor: &Sensor,
+    is_running: bool,
+    poll_interval_ms: u64,
+) -> (&'static str, Color32) {
+    if sensor.status == "No response" {
+        return ("Timeout", theme::danger());
+    }
+    if sensor.status != "Ready" && sensor.status != "Online" {
+        return ("Error", theme::danger());
+    }
+    if sensor.last_read.is_some_and(|at| {
+        at.elapsed()
+            > std::time::Duration::from_millis(poll_interval_ms.saturating_mul(3).max(3_000))
+    }) {
+        return ("Stale", theme::warning());
+    }
+    if is_running && sensor.last_read.is_some() {
+        ("Live", theme::bright_green())
+    } else {
+        ("Ready", theme::deep_green())
+    }
+}
+
 fn calibration_values(temperature: &str, moisture: &str, ec: &str) -> Result<[u16; 3], String> {
     let temperature = temperature
         .trim()
@@ -345,16 +483,4 @@ fn chart_value_name(value: ChartValue) -> &'static str {
         ChartValue::Temperature => "Temperature (°C)",
         ChartValue::Ec => "Conductivity (µS/cm)",
     }
-}
-fn reading_digit(ui: &mut egui::Ui, title: &str, value: &str, color: Color32) {
-    ui.spacing_mut().item_spacing.y = theme::spacing::XS;
-    ui.vertical(|ui| {
-        ui.label(RichText::new(title).color(theme::muted_text()).small());
-        ui.label(
-            RichText::new(value)
-                .size(theme::FONT_VALUE)
-                .strong()
-                .color(color),
-        );
-    });
 }
