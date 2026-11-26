@@ -85,9 +85,6 @@ impl eframe::App for App {
                             temperature,
                             ec,
                         });
-                        while sensor.history.len() > 120 {
-                            sensor.history.pop_front();
-                        }
                     }
                 }
                 Event::ReadError(address, error) => {

@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, RichText};
 
 use crate::{
-    app::{App, ChartValue, ColorMode, Fields, RunMode, Sensor},
+    app::{App, ChartRange, ChartValue, ColorMode, Fields, RunMode, Sensor},
     ui::{
         chart::draw_trend,
         theme::{self, brand_button, deep_green},
@@ -112,9 +112,22 @@ impl App {
                                 ui.selectable_value(&mut self.chart_value, ChartValue::Ec, "Conductivity (µS/cm)");
                             }
                         });
-                    ui.label("Last 2 minutes");
+                    egui::ComboBox::from_id_salt("chart_range")
+                        .selected_text(self.chart_range.label())
+                        .show_ui(ui, |ui| {
+                            for range in [
+                                ChartRange::TwoMinutes,
+                                ChartRange::FiveMinutes,
+                                ChartRange::TenMinutes,
+                                ChartRange::ThirtyMinutes,
+                                ChartRange::OneHour,
+                                ChartRange::AllTime,
+                            ] {
+                                ui.selectable_value(&mut self.chart_range, range, range.label());
+                            }
+                        });
                 });
-                draw_trend(ui, &self.sensors, self.chart_value);
+                draw_trend(ui, &self.sensors, self.chart_value, self.chart_range);
             } else {
                 ui.label("Trend charts are available for moisture, temperature, and conductivity.");
             }

@@ -2,25 +2,41 @@ use eframe::egui::{self, Color32, RichText};
 use std::time::{Duration, Instant};
 
 use crate::{
-    app::{ChartValue, Sensor},
+    app::{ChartRange, ChartValue, Sensor},
     ui::theme,
 };
 
-pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValue) {
+pub(super) fn draw_trend(
+    ui: &mut egui::Ui,
+    sensors: &[Sensor],
+    value: ChartValue,
+    range: ChartRange,
+) {
     let now = Instant::now();
-    let window = Duration::from_secs(120);
-    let start = now.checked_sub(window).unwrap_or(now);
+    let window = range.seconds().map(Duration::from_secs);
+    let earliest_sample = sensors
+        .iter()
+        .filter(|sensor| sensor.selected)
+        .flat_map(|sensor| sensor.history.iter().map(|sample| sample.at))
+        .min();
+    let start = window
+        .and_then(|duration| now.checked_sub(duration))
+        .or(earliest_sample)
+        .unwrap_or_else(|| now.checked_sub(Duration::from_secs(120)).unwrap_or(now));
+    let span = now
+        .saturating_duration_since(start)
+        .max(Duration::from_secs(1));
     let series: Vec<(String, Color32, Vec<(f32, f32)>)> = sensors
         .iter()
         .filter(|sensor| sensor.selected)
         .map(|sensor| {
-            let points: Vec<(f32, f32)> = sensor
+            let all_points: Vec<(f32, f32)> = sensor
                 .history
                 .iter()
                 .filter(|sample| sample.at >= start)
                 .map(|sample| {
                     let x = sample.at.saturating_duration_since(start).as_secs_f32()
-                        / window.as_secs_f32();
+                        / span.as_secs_f32();
                     let y = match value {
                         ChartValue::Moisture => sample.moisture,
                         ChartValue::Temperature => sample.temperature,
@@ -29,6 +45,13 @@ pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValu
                     (x, y)
                 })
                 .collect();
+            let stride = all_points.len().div_ceil(2_000).max(1);
+            let mut points: Vec<_> = all_points.iter().step_by(stride).copied().collect();
+            if let Some(last) = all_points.last() {
+                if points.last() != Some(last) {
+                    points.push(*last);
+                }
+            }
             (sensor.name.clone(), sensor.color, points)
         })
         .filter(|(_, _, points)| points.len() > 1)
@@ -88,14 +111,14 @@ pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValu
     painter.text(
         egui::pos2(plot.left(), plot.bottom() + 4.0),
         egui::Align2::LEFT_TOP,
-        "2 min ago",
+        ago_label(span),
         egui::FontId::proportional(theme::FONT_SMALL),
         theme::muted_text(),
     );
     painter.text(
         egui::pos2(plot.center().x, plot.bottom() + 4.0),
         egui::Align2::CENTER_TOP,
-        "1 min ago",
+        ago_label(span / 2),
         egui::FontId::proportional(theme::FONT_SMALL),
         theme::muted_text(),
     );
@@ -127,4 +150,15 @@ pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValu
             ui.label(RichText::new(format!("● {name}")).color(*color));
         }
     });
+}
+
+fn ago_label(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    if seconds >= 3_600 {
+        format!("{} hr ago", (seconds + 1_800) / 3_600)
+    } else if seconds >= 60 {
+        format!("{} min ago", (seconds + 30) / 60)
+    } else {
+        format!("{seconds} sec ago")
+    }
 }

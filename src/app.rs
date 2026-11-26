@@ -62,6 +62,40 @@ pub(crate) enum ChartValue {
     Temperature,
     Ec,
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ChartRange {
+    TwoMinutes,
+    FiveMinutes,
+    TenMinutes,
+    ThirtyMinutes,
+    OneHour,
+    AllTime,
+}
+
+impl ChartRange {
+    pub(crate) fn seconds(self) -> Option<u64> {
+        match self {
+            Self::TwoMinutes => Some(2 * 60),
+            Self::FiveMinutes => Some(5 * 60),
+            Self::TenMinutes => Some(10 * 60),
+            Self::ThirtyMinutes => Some(30 * 60),
+            Self::OneHour => Some(60 * 60),
+            Self::AllTime => None,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::TwoMinutes => "2 minutes",
+            Self::FiveMinutes => "5 minutes",
+            Self::TenMinutes => "10 minutes",
+            Self::ThirtyMinutes => "30 minutes",
+            Self::OneHour => "1 hour",
+            Self::AllTime => "All time",
+        }
+    }
+}
 pub(crate) struct App {
     pub(crate) tx: Sender<Command>,
     pub(crate) events: Receiver<Event>,
@@ -83,6 +117,7 @@ pub(crate) struct App {
     pub(crate) csv_path: String,
     pub(crate) scan_port: Option<String>,
     pub(crate) chart_value: ChartValue,
+    pub(crate) chart_range: ChartRange,
     pub(crate) run_mode: Option<RunMode>,
     pub(crate) run_started: Option<Instant>,
     pub(crate) readings_captured: u64,
@@ -136,6 +171,7 @@ impl App {
             csv_path: "soil_readings.csv".into(),
             scan_port: None,
             chart_value: ChartValue::Moisture,
+            chart_range: ChartRange::TwoMinutes,
             run_mode: None,
             run_started: None,
             readings_captured: 0,
