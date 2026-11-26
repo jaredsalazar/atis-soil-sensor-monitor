@@ -57,7 +57,7 @@ pub(super) fn draw_trend(
         .filter(|(_, _, points)| points.len() > 1)
         .collect();
 
-    let (rect, _) = ui.allocate_exact_size(
+    let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width().max(320.0), 300.0),
         egui::Sense::hover(),
     );
@@ -129,6 +129,8 @@ pub(super) fn draw_trend(
         egui::FontId::proportional(theme::FONT_SMALL),
         theme::muted_text(),
     );
+    let scrub_pos = response.hover_pos().filter(|pos| plot.contains(*pos));
+    let scrub_x = scrub_pos.map(|pos| ((pos.x - plot.left()) / plot.width()).clamp(0.0, 1.0));
     for (_, color, points) in &series {
         for pair in points.windows(2) {
             let (x1, y1) = pair[0];
@@ -145,11 +147,101 @@ pub(super) fn draw_trend(
             );
         }
     }
+    if let Some(x) = scrub_x {
+        let cursor_x = egui::lerp(plot.left()..=plot.right(), x);
+        painter.line_segment(
+            [
+                egui::pos2(cursor_x, plot.top()),
+                egui::pos2(cursor_x, plot.bottom()),
+            ],
+            egui::Stroke::new(1.5_f32, theme::deep_green()),
+        );
+        for (_, color, points) in &series {
+            if let Some(point) = nearest_point(points, x) {
+                let point_pos = egui::pos2(
+                    egui::lerp(plot.left()..=plot.right(), point.0.clamp(0.0, 1.0)),
+                    plot.bottom() - ((point.1 - min_y) / (max_y - min_y)) * plot.height(),
+                );
+                painter.circle_filled(point_pos, 4.0, *color);
+                painter.circle_stroke(point_pos, 5.5, egui::Stroke::new(1.5_f32, Color32::WHITE));
+            }
+        }
+    }
     ui.horizontal_wrapped(|ui| {
         for (name, color, _) in &series {
             ui.label(RichText::new(format!("● {name}")).color(*color));
         }
     });
+    if let (Some(pointer), Some(x)) = (scrub_pos, scrub_x) {
+        let tip_width = 220.0;
+        let tip_height = (32.0 + series.len() as f32 * 22.0).min(rect.height() - 12.0);
+        let tip_x = if pointer.x + tip_width + 12.0 <= rect.right() {
+            pointer.x + 10.0
+        } else {
+            pointer.x - tip_width - 10.0
+        }
+        .clamp(
+            rect.left() + 4.0,
+            (rect.right() - tip_width - 4.0).max(rect.left() + 4.0),
+        );
+        let tip_y = if pointer.y + tip_height + 12.0 <= rect.bottom() {
+            pointer.y + 10.0
+        } else {
+            pointer.y - tip_height - 10.0
+        }
+        .clamp(
+            rect.top() + 4.0,
+            (rect.bottom() - tip_height - 4.0).max(rect.top() + 4.0),
+        );
+        let age = Duration::from_secs_f32(span.as_secs_f32() * (1.0 - x));
+        egui::Area::new(egui::Id::new("trend_scrub_readout"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::pos2(tip_x, tip_y))
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(tip_width);
+                    ui.strong(format!("{} ago", ago_label(age)));
+                    egui::ScrollArea::vertical()
+                        .max_height(210.0)
+                        .show(ui, |ui| {
+                            for (name, color, points) in &series {
+                                if let Some((_, reading_value)) = nearest_point(points, x) {
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("●").color(*color));
+                                        ui.label(name);
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let reading = match value {
+                                                    ChartValue::Ec => {
+                                                        format!("{reading_value:.0} µS/cm")
+                                                    }
+                                                    ChartValue::Moisture => {
+                                                        format!("{reading_value:.1} %")
+                                                    }
+                                                    ChartValue::Temperature => {
+                                                        format!("{reading_value:.1} °C")
+                                                    }
+                                                };
+                                                ui.strong(reading);
+                                            },
+                                        );
+                                    });
+                                }
+                            }
+                        });
+                });
+            });
+    }
+}
+
+fn nearest_point(points: &[(f32, f32)], target_x: f32) -> Option<(f32, f32)> {
+    points.iter().copied().min_by(|left, right| {
+        (left.0 - target_x)
+            .abs()
+            .total_cmp(&(right.0 - target_x).abs())
+    })
 }
 
 fn ago_label(duration: Duration) -> String {
