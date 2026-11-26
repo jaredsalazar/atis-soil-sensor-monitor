@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::{
     app::{App, ColorMode, RunMode},
-    ui::theme::brand_button,
+    ui::theme::{self, brand_button},
     worker::Command,
 };
 
@@ -46,8 +46,8 @@ impl App {
             } else {
                 "Scan the RS485 bus to find connected sensors."
             };
-            ui.label(RichText::new(message).color(Color32::GRAY));
-            ui.add_space(6.0);
+            ui.label(RichText::new(message).color(theme::muted_text()));
+            ui.add_space(theme::spacing::SM);
             ui.small("Wiring: brown +DC, black GND, yellow RS485-A, blue RS485-B.");
         } else {
             let mut open_settings = None;
@@ -107,7 +107,7 @@ impl App {
             }
         }
 
-        ui.add_space(8.0);
+        ui.add_space(theme::spacing::SM);
         ui.heading("Measurements");
         ui.add_enabled_ui(self.run_mode.is_none(), |ui| {
             ui.checkbox(&mut self.fields.moisture, "Soil moisture (%)");
@@ -145,7 +145,7 @@ impl App {
             });
         }
 
-        ui.add_space(8.0);
+        ui.add_space(theme::spacing::SM);
         ui.heading("Collection");
         ui.label(format!("Polling interval: {} ms", self.poll_interval_ms));
         let interval_changed = ui
@@ -174,7 +174,7 @@ impl App {
             Some(RunMode::Read) => {
                 ui.label(
                     RichText::new("● LIVE READING")
-                        .color(Color32::from_rgb(20, 135, 75))
+                        .color(theme::bright_green())
                         .strong(),
                 );
                 if ui.button("Stop reading").clicked() {
@@ -184,7 +184,7 @@ impl App {
             Some(RunMode::Acquire) => {
                 ui.label(
                     RichText::new("● RECORDING CSV")
-                        .color(Color32::from_rgb(190, 55, 55))
+                        .color(theme::danger())
                         .strong(),
                 );
                 if ui.button("Stop and save").clicked() {
@@ -194,7 +194,7 @@ impl App {
             }
         }
 
-        ui.add_space(8.0);
+        ui.add_space(theme::spacing::SM);
         egui::CollapsingHeader::new("Advanced sensor configuration")
             .default_open(false)
             .show(ui, |ui| {
@@ -226,7 +226,7 @@ impl App {
                     }
                 }
             });
-        ui.add_space(6.0);
-        ui.label(RichText::new(&self.message).color(Color32::DARK_GRAY));
+        ui.add_space(theme::spacing::SM);
+        ui.label(RichText::new(&self.message).color(theme::muted_text()));
     }
 }

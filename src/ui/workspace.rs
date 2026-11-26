@@ -4,7 +4,7 @@ use crate::{
     app::{App, ChartValue, ColorMode, RunMode},
     ui::{
         chart::draw_trend,
-        theme::{brand_button, brand_deep_green},
+        theme::{self, brand_button, deep_green},
     },
     worker::Command,
 };
@@ -19,7 +19,7 @@ impl App {
                 Some(RunMode::Acquire) => "Recording",
                 None => "Ready",
             };
-            ui.label(RichText::new(state).color(brand_deep_green()).strong());
+            ui.label(RichText::new(state).color(deep_green()).strong());
             if let Some(bus) = &self.scan_port {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(bus);
@@ -30,13 +30,13 @@ impl App {
 
         if self.sensors.is_empty() {
             ui.vertical_centered(|ui| {
-                ui.add_space(100.0);
+                ui.add_space(theme::spacing::XL);
                 ui.heading(if self.scanning { "Scanning the sensor bus" } else if self.message.starts_with("No sensor detected") { "No sensors detected" } else { "Ready to connect" });
-                ui.add_space(8.0);
+                ui.add_space(theme::spacing::SM);
                 ui.label("Choose a serial port and baud rate above, then scan for soil sensors.");
                 ui.label("When sensors appear, select measurements and start a live read or CSV acquisition.");
                 if self.scanning {
-                    ui.add_space(12.0);
+                    ui.add_space(theme::spacing::MD);
                     ui.spinner();
                     ui.label(format!("Address {} of 254", self.scan_progress));
                 }
@@ -120,7 +120,7 @@ impl App {
 
             ui.small("Measurement note: the manual recommends soil moisture above about 20% for representative soil conductivity readings. Shade the sensor from direct sunlight to reduce heating that can affect temperature readings.");
 
-            ui.add_space(10.0);
+            ui.add_space(theme::spacing::SM);
             if self.fields.moisture || self.fields.temperature || self.fields.ec {
                 ui.horizontal(|ui| {
                     ui.heading("Graph");
@@ -144,7 +144,7 @@ impl App {
                 ui.label("Trend charts are available for moisture, temperature, and conductivity.");
             }
 
-            ui.add_space(10.0);
+            ui.add_space(theme::spacing::SM);
             ui.heading("Data table");
             egui::Grid::new("readings_table")
                 .striped(true)
@@ -224,7 +224,7 @@ impl App {
                 .default_width(360.0)
                 .show(ctx, |ui| {
                     ui.label("Calibration values and derived-value coefficients");
-                    ui.add_space(8.0);
+                    ui.add_space(theme::spacing::SM);
                     egui::Grid::new("sensor_calibration_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                         ui.label("Temperature");
                         ui.add_enabled(!self.calibration_busy, egui::TextEdit::singleline(&mut self.calibration_temperature).desired_width(120.0));
@@ -246,9 +246,9 @@ impl App {
                         ui.add_enabled(!self.calibration_busy, egui::TextEdit::singleline(&mut self.coefficient_tds).desired_width(120.0));
                         ui.label("factor (0–1)"); ui.end_row();
                     });
-                    ui.add_space(8.0);
+                    ui.add_space(theme::spacing::SM);
                     ui.small("Calibration: temperature/moisture use tenths; conductivity is an integer. Coefficient defaults: EC 0.0%, salinity 0.55, TDS 0.50.");
-                    ui.label(RichText::new(&self.calibration_message).color(Color32::DARK_GRAY));
+                    ui.label(RichText::new(&self.calibration_message).color(theme::muted_text()));
                     ui.horizontal(|ui| {
                         let can_save = !self.calibration_busy;
                         if ui.add_enabled(can_save, brand_button("Save settings")).clicked() {
@@ -347,9 +347,14 @@ fn chart_value_name(value: ChartValue) -> &'static str {
     }
 }
 fn reading_digit(ui: &mut egui::Ui, title: &str, value: &str, color: Color32) {
-    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.spacing_mut().item_spacing.y = theme::spacing::XS;
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).color(Color32::DARK_GRAY).small());
-        ui.label(RichText::new(value).size(20.0).strong().color(color));
+        ui.label(RichText::new(title).color(theme::muted_text()).small());
+        ui.label(
+            RichText::new(value)
+                .size(theme::FONT_VALUE)
+                .strong()
+                .color(color),
+        );
     });
 }

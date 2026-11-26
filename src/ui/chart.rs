@@ -1,7 +1,10 @@
 use eframe::egui::{self, Color32, RichText};
 use std::time::{Duration, Instant};
 
-use crate::app::{ChartValue, Sensor};
+use crate::{
+    app::{ChartValue, Sensor},
+    ui::theme,
+};
 
 pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValue) {
     let now = Instant::now();
@@ -36,14 +39,14 @@ pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValu
         egui::Sense::hover(),
     );
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, Color32::from_rgb(247, 248, 244));
+    painter.rect_filled(rect, theme::CORNER_RADIUS, theme::surface_subtle());
     if series.is_empty() {
         painter.text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             "Waiting for enough readings to draw a trend…",
-            egui::FontId::proportional(14.0),
-            Color32::DARK_GRAY,
+            egui::FontId::proportional(theme::FONT_BODY),
+            theme::muted_text(),
         );
         return;
     }
@@ -65,43 +68,43 @@ pub(super) fn draw_trend(ui: &mut egui::Ui, sensors: &[Sensor], value: ChartValu
         let y = egui::lerp(plot.top()..=plot.bottom(), index as f32 / 4.0);
         painter.line_segment(
             [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
-            egui::Stroke::new(1.0_f32, Color32::from_gray(218)),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
     }
     painter.text(
         egui::pos2(rect.left() + 5.0, plot.top()),
         egui::Align2::LEFT_TOP,
         format!("{max_y:.1}"),
-        egui::FontId::proportional(11.0),
-        Color32::DARK_GRAY,
+        egui::FontId::proportional(theme::FONT_SMALL),
+        theme::muted_text(),
     );
     painter.text(
         egui::pos2(rect.left() + 5.0, plot.bottom()),
         egui::Align2::LEFT_BOTTOM,
         format!("{min_y:.1}"),
-        egui::FontId::proportional(11.0),
-        Color32::DARK_GRAY,
+        egui::FontId::proportional(theme::FONT_SMALL),
+        theme::muted_text(),
     );
     painter.text(
         egui::pos2(plot.left(), plot.bottom() + 4.0),
         egui::Align2::LEFT_TOP,
         "2 min ago",
-        egui::FontId::proportional(11.0),
-        Color32::DARK_GRAY,
+        egui::FontId::proportional(theme::FONT_SMALL),
+        theme::muted_text(),
     );
     painter.text(
         egui::pos2(plot.center().x, plot.bottom() + 4.0),
         egui::Align2::CENTER_TOP,
         "1 min ago",
-        egui::FontId::proportional(11.0),
-        Color32::DARK_GRAY,
+        egui::FontId::proportional(theme::FONT_SMALL),
+        theme::muted_text(),
     );
     painter.text(
         egui::pos2(plot.right(), plot.bottom() + 4.0),
         egui::Align2::RIGHT_TOP,
         "Now",
-        egui::FontId::proportional(11.0),
-        Color32::DARK_GRAY,
+        egui::FontId::proportional(theme::FONT_SMALL),
+        theme::muted_text(),
     );
     for (_, color, points) in &series {
         for pair in points.windows(2) {

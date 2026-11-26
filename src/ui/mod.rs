@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     app::{App, Sample, Sensor},
-    ui::theme::{brand_button, brand_deep_green, palette},
+    ui::theme::{brand_button, deep_green, palette},
     worker::{available_ports, Event},
 };
 
@@ -180,23 +180,16 @@ impl eframe::App for App {
             }
         }
 
-        ctx.set_visuals(egui::Visuals::light());
-        ctx.style_mut(|style| {
-            style.visuals.panel_fill = Color32::WHITE;
-            style.visuals.window_fill = Color32::WHITE;
-            style.visuals.selection.bg_fill = brand_deep_green();
-            style.visuals.widgets.active.bg_fill = brand_deep_green();
-            style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(235, 241, 226);
-            style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(247, 248, 244);
-            style.visuals.hyperlink_color = brand_deep_green();
-            style.spacing.item_spacing = egui::vec2(8.0, 7.0);
-        });
+        theme::apply(ctx);
 
         egui::TopBottomPanel::top("header").show(ctx, |ui| {
             egui::Frame::none()
                 .fill(Color32::WHITE)
-                .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(225, 231, 218)))
-                .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+                .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                .inner_margin(egui::Margin::symmetric(
+                    theme::spacing::LG,
+                    theme::spacing::SM,
+                ))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         if let Some(logo) = &self.logo {
@@ -207,7 +200,7 @@ impl eframe::App for App {
                             ui.heading(RichText::new("Soil Sensor Monitor").color(Color32::BLACK));
                             ui.label(
                                 RichText::new("MULTI-SENSOR RS485 · MODBUS RTU")
-                                    .color(brand_deep_green())
+                                    .color(deep_green())
                                     .small(),
                             );
                         });
@@ -222,7 +215,7 @@ impl eframe::App for App {
                                     };
                                     ui.label(
                                         RichText::new(format!("{state} · {connection}"))
-                                            .color(brand_deep_green())
+                                            .color(deep_green())
                                             .strong(),
                                     );
                                 },
@@ -231,7 +224,9 @@ impl eframe::App for App {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    ui.label(RichText::new("● Disconnected").color(Color32::GRAY));
+                                    ui.label(
+                                        RichText::new("● Disconnected").color(theme::muted_text()),
+                                    );
                                 },
                             );
                         }
@@ -278,7 +273,7 @@ impl eframe::App for App {
                     if self.scanning {
                         ui.add(
                             egui::ProgressBar::new(self.scan_progress as f32 / 254.0)
-                                .fill(brand_deep_green())
+                                .fill(deep_green())
                                 .text(format!(
                                     "Scanning addresses 1–254 · {} / 254 · typically 20–25 seconds",
                                     self.scan_progress
