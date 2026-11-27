@@ -2,6 +2,8 @@
 name = "soil-rs485-monitor"
 version = "0.1.0"
 edition = "2021"
+description = "Windows desktop monitor for Modbus RTU soil sensors over RS-485"
+readme = "README.md"
 
 [dependencies]
 chrono = { version = "0.4", features = ["clock"] }

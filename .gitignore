@@ -1,2 +1,14 @@
+# Rust build output
 /target/
 /target-*/
+
+# Local application recordings
+/soil_readings*.csv
+
+# Local editor and operating-system files
+/.idea/
+/.vscode/
+/.DS_Store
+/Thumbs.db
+*.swp
+*.swo
