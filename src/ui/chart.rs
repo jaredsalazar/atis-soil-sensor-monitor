@@ -136,14 +136,25 @@ pub(super) fn draw_trend(
         .iter()
         .filter(|annotation| annotation.at >= start)
     {
-        let x = annotation.at.saturating_duration_since(start).as_secs_f32() / span.as_secs_f32();
-        if (0.0..=1.0).contains(&x) {
-            let x = egui::lerp(plot.left()..=plot.right(), x);
+        let normalized_x =
+            annotation.at.saturating_duration_since(start).as_secs_f32() / span.as_secs_f32();
+        if (0.0..=1.0).contains(&normalized_x) {
+            let graph_x = egui::lerp(plot.left()..=plot.right(), normalized_x);
             painter.line_segment(
-                [egui::pos2(x, plot.top()), egui::pos2(x, plot.bottom())],
+                [
+                    egui::pos2(graph_x, plot.top()),
+                    egui::pos2(graph_x, plot.bottom()),
+                ],
                 egui::Stroke::new(1.5_f32, annotation.color),
             );
-            painter.circle_filled(egui::pos2(x, plot.top() + 5.0), 4.0, annotation.color);
+            for (_, sensor_color, points) in &series {
+                if let Some((_, reading)) = nearest_point(points, normalized_x) {
+                    let y = plot.bottom() - ((reading - min_y) / (max_y - min_y)) * plot.height();
+                    let point = egui::pos2(graph_x, y);
+                    painter.circle_filled(point, 4.5, *sensor_color);
+                    painter.circle_stroke(point, 5.5, egui::Stroke::new(1.5_f32, Color32::WHITE));
+                }
+            }
         }
     }
     painter.text(
