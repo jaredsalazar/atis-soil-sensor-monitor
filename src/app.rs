@@ -2,7 +2,7 @@ use chrono::Local;
 use eframe::egui::{Color32, TextureHandle};
 use rfd::FileDialog;
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender},
@@ -81,6 +81,9 @@ pub(crate) struct Threshold {
     pub(crate) measurement: ChartValue,
     pub(crate) color: Color32,
     pub(crate) visible: bool,
+    pub(crate) auto: bool,
+    pub(crate) auto_message: String,
+    pub(crate) last_met_sensors: HashSet<u8>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -140,9 +143,15 @@ pub(crate) struct App {
     pub(crate) chart_range: ChartRange,
     pub(crate) annotation_categories: Vec<AnnotationCategory>,
     pub(crate) annotations: Vec<Annotation>,
-    pub(crate) annotation_category_draft: String,
     pub(crate) annotation_note_draft: String,
     pub(crate) selected_annotation_category: usize,
+    pub(crate) annotation_popup_position: Option<eframe::egui::Pos2>,
+    pub(crate) annotation_popup_time: Option<Instant>,
+    pub(crate) annotation_new_category_draft: String,
+    pub(crate) annotation_new_category_color: Color32,
+    pub(crate) graph_hover_since: Option<Instant>,
+    pub(crate) graph_help_until: Option<Instant>,
+    pub(crate) graph_help_dismissed_for_hover: bool,
     pub(crate) thresholds: Vec<Threshold>,
     pub(crate) threshold_label_draft: String,
     pub(crate) threshold_value_draft: String,
@@ -216,11 +225,21 @@ impl App {
                     name: "Note".into(),
                     color: Color32::from_rgb(56, 99, 46),
                 },
+                AnnotationCategory {
+                    name: "Threshold".into(),
+                    color: Color32::from_rgb(176, 45, 38),
+                },
             ],
             annotations: Vec::new(),
-            annotation_category_draft: String::new(),
             annotation_note_draft: String::new(),
             selected_annotation_category: 0,
+            annotation_popup_position: None,
+            annotation_popup_time: None,
+            annotation_new_category_draft: String::new(),
+            annotation_new_category_color: Color32::from_rgb(46, 125, 91),
+            graph_hover_since: None,
+            graph_help_until: None,
+            graph_help_dismissed_for_hover: false,
             thresholds: Vec::new(),
             threshold_label_draft: String::new(),
             threshold_value_draft: String::new(),

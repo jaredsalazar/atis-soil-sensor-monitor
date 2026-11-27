@@ -6,6 +6,12 @@ use crate::{
     ui::theme,
 };
 
+pub(super) struct GraphInteraction {
+    pub(super) pointer: Option<egui::Pos2>,
+    pub(super) right_clicked: bool,
+    pub(super) time: Option<Instant>,
+}
+
 pub(super) fn draw_trend(
     ui: &mut egui::Ui,
     sensors: &[Sensor],
@@ -13,7 +19,8 @@ pub(super) fn draw_trend(
     range: ChartRange,
     annotations: &[Annotation],
     thresholds: &[Threshold],
-) {
+    show_annotation_help: bool,
+) -> GraphInteraction {
     let now = Instant::now();
     let window = range.seconds().map(Duration::from_secs);
     let earliest_sample = sensors
@@ -61,7 +68,7 @@ pub(super) fn draw_trend(
 
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width().max(320.0), 300.0),
-        egui::Sense::hover(),
+        egui::Sense::click(),
     );
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, theme::CORNER_RADIUS, theme::surface_subtle());
@@ -73,7 +80,6 @@ pub(super) fn draw_trend(
             egui::FontId::proportional(theme::FONT_BODY),
             theme::muted_text(),
         );
-        return;
     }
 
     let active_thresholds: Vec<_> = thresholds
@@ -91,6 +97,10 @@ pub(super) fn draw_trend(
     for threshold in &active_thresholds {
         min_y = min_y.min(threshold.value);
         max_y = max_y.max(threshold.value);
+    }
+    if !min_y.is_finite() || !max_y.is_finite() {
+        min_y = 0.0;
+        max_y = 1.0;
     }
     if (max_y - min_y).abs() < f32::EPSILON {
         min_y -= 0.5;
@@ -113,7 +123,11 @@ pub(super) fn draw_trend(
         painter.text(
             egui::pos2(plot.right() - 4.0, y - 3.0),
             egui::Align2::RIGHT_BOTTOM,
-            format!("{} · {}", threshold.label, threshold.value),
+            format!(
+                "{} · {}",
+                threshold.label,
+                formatted_value(value, threshold.value)
+            ),
             egui::FontId::proportional(theme::FONT_SMALL),
             threshold.color,
         );
@@ -210,6 +224,22 @@ pub(super) fn draw_trend(
             ui.label(RichText::new(format!("● {name}")).color(*color));
         }
     });
+    if show_annotation_help {
+        if let Some(pointer) = scrub_pos {
+            let help_rect = egui::Rect::from_min_size(
+                pointer + egui::vec2(12.0, 12.0),
+                egui::vec2(155.0, 26.0),
+            );
+            painter.rect_filled(help_rect, theme::CORNER_RADIUS, Color32::WHITE);
+            painter.text(
+                help_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Right Click to annotate",
+                egui::FontId::proportional(theme::FONT_SMALL),
+                theme::deep_green(),
+            );
+        }
+    }
     if let (Some(pointer), Some(x)) = (scrub_pos, scrub_x) {
         let nearby_annotations: Vec<_> = annotations
             .iter()
@@ -295,6 +325,11 @@ pub(super) fn draw_trend(
                 });
             });
     }
+    GraphInteraction {
+        pointer: scrub_pos,
+        right_clicked: response.secondary_clicked(),
+        time: scrub_x.map(|x| start + Duration::from_secs_f32(span.as_secs_f32() * x)),
+    }
 }
 
 fn nearest_point(points: &[(f32, f32)], target_x: f32) -> Option<(f32, f32)> {
@@ -303,6 +338,14 @@ fn nearest_point(points: &[(f32, f32)], target_x: f32) -> Option<(f32, f32)> {
             .abs()
             .total_cmp(&(right.0 - target_x).abs())
     })
+}
+
+fn formatted_value(value: ChartValue, reading: f32) -> String {
+    match value {
+        ChartValue::Moisture => format!("{reading:.1} %"),
+        ChartValue::Temperature => format!("{reading:.1} °C"),
+        ChartValue::Ec => format!("{reading:.0} µS/cm"),
+    }
 }
 
 fn ago_label(duration: Duration) -> String {

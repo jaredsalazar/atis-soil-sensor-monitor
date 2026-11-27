@@ -30,6 +30,9 @@ impl eframe::App for App {
                 Event::ScanStarted => {
                     self.scanning = true;
                     self.scan_progress = 0;
+                    for threshold in &mut self.thresholds {
+                        threshold.last_met_sensors.clear();
+                    }
                 }
                 Event::ScanProgress(address) => self.scan_progress = address,
                 Event::ScanFinished(addresses, cancelled_at) => {
@@ -68,8 +71,62 @@ impl eframe::App for App {
                     };
                 }
                 Event::Reading(address, moisture, temperature, ec, salinity, tds) => {
+                    let reading_at = Instant::now();
                     if self.run_mode == Some(crate::app::RunMode::Acquire) {
                         self.readings_captured = self.readings_captured.saturating_add(1);
+                    }
+                    let previous = self
+                        .sensors
+                        .iter()
+                        .find(|sensor| sensor.address == address)
+                        .map(|sensor| (sensor.moisture, sensor.temperature, sensor.ec));
+                    for threshold in &mut self.thresholds {
+                        if !threshold.auto {
+                            threshold.last_met_sensors.remove(&address);
+                            continue;
+                        }
+                        let current_value = match threshold.measurement {
+                            crate::app::ChartValue::Moisture => moisture,
+                            crate::app::ChartValue::Temperature => temperature,
+                            crate::app::ChartValue::Ec => ec as f32,
+                        };
+                        let previous_value = previous.and_then(|(moisture, temperature, ec)| {
+                            match threshold.measurement {
+                                crate::app::ChartValue::Moisture => moisture,
+                                crate::app::ChartValue::Temperature => temperature,
+                                crate::app::ChartValue::Ec => ec.map(f32::from),
+                            }
+                        });
+                        let met = current_value >= threshold.value;
+                        let was_met = threshold.last_met_sensors.contains(&address)
+                            || previous_value.is_some_and(|value| value >= threshold.value);
+                        if met && !was_met {
+                            let sensor_name = self
+                                .sensors
+                                .iter()
+                                .find(|sensor| sensor.address == address)
+                                .map(|sensor| sensor.name.as_str())
+                                .unwrap_or("Sensor");
+                            let note = if threshold.auto_message.trim().is_empty() {
+                                format!(
+                                    "{} reached {} {}",
+                                    sensor_name, threshold.label, current_value
+                                )
+                            } else {
+                                format!("{}: {}", sensor_name, threshold.auto_message.trim())
+                            };
+                            self.annotations.push(crate::app::Annotation {
+                                at: reading_at,
+                                category: "Threshold".into(),
+                                note,
+                                color: threshold.color,
+                            });
+                        }
+                        if met {
+                            threshold.last_met_sensors.insert(address);
+                        } else {
+                            threshold.last_met_sensors.remove(&address);
+                        }
                     }
                     if let Some(sensor) = self.sensors.iter_mut().find(|s| s.address == address) {
                         sensor.moisture = Some(moisture);
@@ -78,9 +135,9 @@ impl eframe::App for App {
                         sensor.salinity = Some(salinity);
                         sensor.tds = Some(tds);
                         sensor.status = "Online".into();
-                        sensor.last_read = Some(Instant::now());
+                        sensor.last_read = Some(reading_at);
                         sensor.history.push_back(Sample {
-                            at: Instant::now(),
+                            at: reading_at,
                             moisture,
                             temperature,
                             ec,

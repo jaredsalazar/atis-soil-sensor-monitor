@@ -129,16 +129,51 @@ impl App {
                             }
                         });
                 });
-                draw_trend(
+                let show_annotation_help = self
+                    .graph_help_until
+                    .is_some_and(|until| std::time::Instant::now() < until);
+                let interaction = draw_trend(
                     ui,
                     &self.sensors,
                     self.chart_value,
                     self.chart_range,
                     &self.annotations,
                     &self.thresholds,
+                    show_annotation_help,
                 );
+                if let Some(pointer) = interaction.pointer {
+                    let now = std::time::Instant::now();
+                    if self.graph_hover_since.is_none() {
+                        self.graph_hover_since = Some(now);
+                        self.graph_help_dismissed_for_hover = false;
+                    }
+                    let hover_since = self.graph_hover_since.unwrap_or(now);
+                    if interaction.right_clicked {
+                        self.annotation_popup_position = Some(pointer + egui::vec2(8.0, 8.0));
+                        self.annotation_popup_time = interaction.time;
+                        self.graph_help_until = None;
+                        self.graph_help_dismissed_for_hover = true;
+                    } else if !self.graph_help_dismissed_for_hover
+                        && self.graph_help_until.is_none()
+                        && now.saturating_duration_since(hover_since)
+                            >= std::time::Duration::from_secs(5)
+                    {
+                        self.graph_help_until = Some(now + std::time::Duration::from_secs(60));
+                    }
+                    if self.graph_help_until.is_some_and(|until| now >= until) {
+                        self.graph_help_until = None;
+                        self.graph_help_dismissed_for_hover = true;
+                    }
+                } else {
+                    self.graph_hover_since = None;
+                    self.graph_help_until = None;
+                    self.graph_help_dismissed_for_hover = false;
+                }
             } else {
                 ui.label("Trend charts are available for moisture, temperature, and conductivity.");
+                self.graph_hover_since = None;
+                self.graph_help_until = None;
+                self.graph_help_dismissed_for_hover = false;
             }
 
             ui.add_space(theme::spacing::SM);
@@ -209,6 +244,7 @@ impl App {
                     }
                 });
         });
+        self.show_annotation_popup(ui.ctx());
     }
 
     pub(super) fn show_sensor_settings(&mut self, ctx: &egui::Context) {
@@ -275,93 +311,9 @@ impl App {
         egui::CollapsingHeader::new(format!("Annotations · {}", self.annotations.len()))
             .default_open(false)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if self.annotation_categories.is_empty() {
-                        ui.label("Create a category to start annotating.");
-                    } else {
-                        egui::ComboBox::from_id_salt("annotation_category")
-                            .selected_text(
-                                self.annotation_categories
-                                    .get(self.selected_annotation_category)
-                                    .map(|category| category.name.as_str())
-                                    .unwrap_or("Select category"),
-                            )
-                            .show_ui(ui, |ui| {
-                                for (index, category) in
-                                    self.annotation_categories.iter().enumerate()
-                                {
-                                    ui.selectable_value(
-                                        &mut self.selected_annotation_category,
-                                        index,
-                                        &category.name,
-                                    );
-                                }
-                            });
-                    }
-                    ui.add_enabled(
-                        self.run_mode.is_some() && !self.annotation_categories.is_empty(),
-                        egui::TextEdit::singleline(&mut self.annotation_note_draft)
-                            .hint_text("Observation or event…")
-                            .desired_width(220.0),
-                    );
-                    if ui
-                        .add_enabled(
-                            self.run_mode.is_some()
-                                && !self.annotation_categories.is_empty()
-                                && !self.annotation_note_draft.trim().is_empty(),
-                            egui::Button::new("Add annotation"),
-                        )
-                        .on_hover_text("Timestamp this note at the current point in the live graph")
-                        .clicked()
-                    {
-                        let category =
-                            &self.annotation_categories[self.selected_annotation_category];
-                        self.annotations.push(Annotation {
-                            at: std::time::Instant::now(),
-                            category: category.name.clone(),
-                            note: self.annotation_note_draft.trim().to_string(),
-                            color: category.color,
-                        });
-                        self.annotation_note_draft.clear();
-                    }
-                });
-                if self.run_mode.is_none() {
-                    ui.label(
-                        RichText::new(
-                            "Start Live preview or Record to CSV to add a time-stamped annotation.",
-                        )
-                        .color(theme::muted_text()),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.annotation_category_draft)
-                            .hint_text("New category name")
-                            .desired_width(180.0),
-                    );
-                    if ui
-                        .add_enabled(
-                            !self.annotation_category_draft.trim().is_empty(),
-                            egui::Button::new("Create category"),
-                        )
-                        .clicked()
-                    {
-                        let name = self.annotation_category_draft.trim().to_string();
-                        if !self
-                            .annotation_categories
-                            .iter()
-                            .any(|category| category.name.eq_ignore_ascii_case(&name))
-                        {
-                            let color = theme::palette(self.annotation_categories.len());
-                            self.annotation_categories
-                                .push(crate::app::AnnotationCategory { name, color });
-                            self.selected_annotation_category =
-                                self.annotation_categories.len() - 1;
-                        }
-                        self.annotation_category_draft.clear();
-                    }
-                });
-                for annotation in self.annotations.iter().rev().take(8) {
+                ui.label("Right-click the graph at the time you want to annotate.");
+                let mut remove = None;
+                for (index, annotation) in self.annotations.iter().enumerate().rev().take(12) {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!("● {}", annotation.category))
@@ -377,9 +329,125 @@ impl App {
                             RichText::new(format!("T+{:02}:{:02}", elapsed / 60, elapsed % 60))
                                 .color(theme::muted_text()),
                         );
+                        if ui
+                            .small_button("×")
+                            .on_hover_text("Remove annotation")
+                            .clicked()
+                        {
+                            remove = Some(index);
+                        }
                     });
                 }
+                if let Some(index) = remove {
+                    self.annotations.remove(index);
+                }
             });
+    }
+
+    fn show_annotation_popup(&mut self, ctx: &egui::Context) {
+        let (Some(position), Some(at)) =
+            (self.annotation_popup_position, self.annotation_popup_time)
+        else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Add graph annotation")
+            .id(egui::Id::new("graph_annotation_popup"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_pos(position)
+            .default_width(320.0)
+            .show(ctx, |ui| {
+                if self.annotation_categories.is_empty() {
+                    ui.label("Create a category to continue.");
+                } else {
+                    egui::ComboBox::from_id_salt("annotation_popup_category")
+                        .selected_text(
+                            self.annotation_categories
+                                .get(self.selected_annotation_category)
+                                .map(|category| category.name.as_str())
+                                .unwrap_or("Select category"),
+                        )
+                        .show_ui(ui, |ui| {
+                            for (index, category) in self.annotation_categories.iter().enumerate() {
+                                ui.selectable_value(
+                                    &mut self.selected_annotation_category,
+                                    index,
+                                    &category.name,
+                                );
+                            }
+                        });
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.annotation_note_draft)
+                            .hint_text("What happened at this time?")
+                            .desired_rows(3)
+                            .desired_width(300.0),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.annotation_note_draft.trim().is_empty(),
+                                brand_button("Add annotation"),
+                            )
+                            .clicked()
+                        {
+                            let category =
+                                &self.annotation_categories[self.selected_annotation_category];
+                            self.annotations.push(Annotation {
+                                at,
+                                category: category.name.clone(),
+                                note: self.annotation_note_draft.trim().to_string(),
+                                color: category.color,
+                            });
+                            self.annotation_note_draft.clear();
+                            self.annotation_popup_position = None;
+                            self.annotation_popup_time = None;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            self.annotation_popup_position = None;
+                            self.annotation_popup_time = None;
+                        }
+                    });
+                }
+                ui.separator();
+                ui.strong("Create category");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.annotation_new_category_draft)
+                            .hint_text("Category name")
+                            .desired_width(180.0),
+                    );
+                    ui.color_edit_button_srgba(&mut self.annotation_new_category_color);
+                    if ui
+                        .add_enabled(
+                            !self.annotation_new_category_draft.trim().is_empty(),
+                            egui::Button::new("Create"),
+                        )
+                        .clicked()
+                    {
+                        let name = self.annotation_new_category_draft.trim().to_string();
+                        if !self
+                            .annotation_categories
+                            .iter()
+                            .any(|category| category.name.eq_ignore_ascii_case(&name))
+                        {
+                            self.annotation_categories
+                                .push(crate::app::AnnotationCategory {
+                                    name,
+                                    color: self.annotation_new_category_color,
+                                });
+                            self.selected_annotation_category =
+                                self.annotation_categories.len() - 1;
+                        }
+                        self.annotation_new_category_draft.clear();
+                    }
+                });
+            });
+        if !open {
+            self.annotation_popup_position = None;
+            self.annotation_popup_time = None;
+        }
     }
 
     fn show_threshold_controls(&mut self, ui: &mut egui::Ui) {
@@ -428,11 +496,14 @@ impl App {
                                     self.threshold_label_draft.trim().to_string()
                                 };
                                 self.thresholds.push(Threshold {
-                                    label,
+                                    label: label.clone(),
                                     value,
                                     measurement: self.threshold_measurement_draft,
                                     color: self.threshold_color_draft,
                                     visible: true,
+                                    auto: false,
+                                    auto_message: format!("{label} reached threshold"),
+                                    last_met_sensors: Default::default(),
                                 });
                                 self.threshold_label_draft.clear();
                                 self.threshold_value_draft.clear();
@@ -445,6 +516,8 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut threshold.visible, "");
                         ui.label(RichText::new("━━").color(threshold.color));
+                        ui.checkbox(&mut threshold.auto, "Auto")
+                            .on_hover_text("Create an annotation for each selected sensor when it first reaches or rises above this line. It rearms after the value falls below.");
                         ui.label(format!(
                             "{} · {} · {}",
                             threshold.label,
@@ -462,6 +535,12 @@ impl App {
                             remove.push(index);
                         }
                     });
+                    if threshold.auto {
+                        ui.add(egui::TextEdit::singleline(&mut threshold.auto_message)
+                            .hint_text("Automatic annotation message when value reaches threshold")
+                            .desired_width(ui.available_width()));
+                        ui.label(RichText::new("Triggers once when a sensor reaches or rises above this value; rearms after it falls below.").color(theme::muted_text()).small());
+                    }
                 }
                 for index in remove.into_iter().rev() {
                     self.thresholds.remove(index);
