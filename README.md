@@ -2,8 +2,6 @@
 
 ATIS Soil Sensor Monitor is a Windows desktop application for reading SN-3000-ECTH-N01 soil sensors over RS-485 using Modbus RTU. It can monitor multiple sensors on one bus when each sensor has a unique Modbus address.
 
-> Hardware note: the app builds successfully, but sensor communication has not been verified with the target sensors and USB-to-RS485 adapter in this session.
-
 ## Features
 
 - Scan Modbus addresses 1–254 and show detected sensors.
