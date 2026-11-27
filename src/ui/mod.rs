@@ -96,6 +96,9 @@ impl eframe::App for App {
                 Event::RunState(mode) => {
                     self.run_mode = mode;
                     self.run_started = mode.map(|_| Instant::now());
+                    if mode.is_some() && self.experiment_started.is_none() {
+                        self.experiment_started = self.run_started;
+                    }
                     if mode == Some(crate::app::RunMode::Acquire) {
                         self.readings_captured = 0;
                     }

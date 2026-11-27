@@ -63,6 +63,26 @@ pub(crate) enum ChartValue {
     Ec,
 }
 
+pub(crate) struct AnnotationCategory {
+    pub(crate) name: String,
+    pub(crate) color: Color32,
+}
+
+pub(crate) struct Annotation {
+    pub(crate) at: Instant,
+    pub(crate) category: String,
+    pub(crate) note: String,
+    pub(crate) color: Color32,
+}
+
+pub(crate) struct Threshold {
+    pub(crate) label: String,
+    pub(crate) value: f32,
+    pub(crate) measurement: ChartValue,
+    pub(crate) color: Color32,
+    pub(crate) visible: bool,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum ChartRange {
     TwoMinutes,
@@ -118,8 +138,19 @@ pub(crate) struct App {
     pub(crate) scan_port: Option<String>,
     pub(crate) chart_value: ChartValue,
     pub(crate) chart_range: ChartRange,
+    pub(crate) annotation_categories: Vec<AnnotationCategory>,
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) annotation_category_draft: String,
+    pub(crate) annotation_note_draft: String,
+    pub(crate) selected_annotation_category: usize,
+    pub(crate) thresholds: Vec<Threshold>,
+    pub(crate) threshold_label_draft: String,
+    pub(crate) threshold_value_draft: String,
+    pub(crate) threshold_measurement_draft: ChartValue,
+    pub(crate) threshold_color_draft: Color32,
     pub(crate) run_mode: Option<RunMode>,
     pub(crate) run_started: Option<Instant>,
+    pub(crate) experiment_started: Option<Instant>,
     pub(crate) readings_captured: u64,
     pub(crate) message: String,
     pub(crate) config_current_address: String,
@@ -172,8 +203,32 @@ impl App {
             scan_port: None,
             chart_value: ChartValue::Moisture,
             chart_range: ChartRange::TwoMinutes,
+            annotation_categories: vec![
+                AnnotationCategory {
+                    name: "Observation".into(),
+                    color: Color32::from_rgb(46, 125, 91),
+                },
+                AnnotationCategory {
+                    name: "Treatment".into(),
+                    color: Color32::from_rgb(139, 94, 52),
+                },
+                AnnotationCategory {
+                    name: "Note".into(),
+                    color: Color32::from_rgb(56, 99, 46),
+                },
+            ],
+            annotations: Vec::new(),
+            annotation_category_draft: String::new(),
+            annotation_note_draft: String::new(),
+            selected_annotation_category: 0,
+            thresholds: Vec::new(),
+            threshold_label_draft: String::new(),
+            threshold_value_draft: String::new(),
+            threshold_measurement_draft: ChartValue::Moisture,
+            threshold_color_draft: Color32::from_rgb(176, 45, 38),
             run_mode: None,
             run_started: None,
+            experiment_started: None,
             readings_captured: 0,
             message: "Choose the adapter and baud rate, then scan for sensors.".into(),
             config_current_address: "1".into(),

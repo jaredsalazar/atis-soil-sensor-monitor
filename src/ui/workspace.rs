@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, RichText};
 
 use crate::{
-    app::{App, ChartRange, ChartValue, ColorMode, Fields, RunMode, Sensor},
+    app::{Annotation, App, ChartRange, ChartValue, ColorMode, Fields, RunMode, Sensor, Threshold},
     ui::{
         chart::draw_trend,
         theme::{self, brand_button, deep_green},
@@ -97,6 +97,8 @@ impl App {
 
             ui.add_space(theme::spacing::SM);
             if self.fields.moisture || self.fields.temperature || self.fields.ec {
+                self.show_annotation_controls(ui);
+                self.show_threshold_controls(ui);
                 ui.horizontal(|ui| {
                     ui.heading("Graph");
                     egui::ComboBox::from_id_salt("chart_value")
@@ -127,7 +129,14 @@ impl App {
                             }
                         });
                 });
-                draw_trend(ui, &self.sensors, self.chart_value, self.chart_range);
+                draw_trend(
+                    ui,
+                    &self.sensors,
+                    self.chart_value,
+                    self.chart_range,
+                    &self.annotations,
+                    &self.thresholds,
+                );
             } else {
                 ui.label("Trend charts are available for moisture, temperature, and conductivity.");
             }
@@ -258,6 +267,206 @@ impl App {
                 self.settings_address = None;
             }
         }
+    }
+}
+
+impl App {
+    fn show_annotation_controls(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new(format!("Annotations · {}", self.annotations.len()))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if self.annotation_categories.is_empty() {
+                        ui.label("Create a category to start annotating.");
+                    } else {
+                        egui::ComboBox::from_id_salt("annotation_category")
+                            .selected_text(
+                                self.annotation_categories
+                                    .get(self.selected_annotation_category)
+                                    .map(|category| category.name.as_str())
+                                    .unwrap_or("Select category"),
+                            )
+                            .show_ui(ui, |ui| {
+                                for (index, category) in
+                                    self.annotation_categories.iter().enumerate()
+                                {
+                                    ui.selectable_value(
+                                        &mut self.selected_annotation_category,
+                                        index,
+                                        &category.name,
+                                    );
+                                }
+                            });
+                    }
+                    ui.add_enabled(
+                        self.run_mode.is_some() && !self.annotation_categories.is_empty(),
+                        egui::TextEdit::singleline(&mut self.annotation_note_draft)
+                            .hint_text("Observation or event…")
+                            .desired_width(220.0),
+                    );
+                    if ui
+                        .add_enabled(
+                            self.run_mode.is_some()
+                                && !self.annotation_categories.is_empty()
+                                && !self.annotation_note_draft.trim().is_empty(),
+                            egui::Button::new("Add annotation"),
+                        )
+                        .on_hover_text("Timestamp this note at the current point in the live graph")
+                        .clicked()
+                    {
+                        let category =
+                            &self.annotation_categories[self.selected_annotation_category];
+                        self.annotations.push(Annotation {
+                            at: std::time::Instant::now(),
+                            category: category.name.clone(),
+                            note: self.annotation_note_draft.trim().to_string(),
+                            color: category.color,
+                        });
+                        self.annotation_note_draft.clear();
+                    }
+                });
+                if self.run_mode.is_none() {
+                    ui.label(
+                        RichText::new(
+                            "Start Live preview or Record to CSV to add a time-stamped annotation.",
+                        )
+                        .color(theme::muted_text()),
+                    );
+                }
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.annotation_category_draft)
+                            .hint_text("New category name")
+                            .desired_width(180.0),
+                    );
+                    if ui
+                        .add_enabled(
+                            !self.annotation_category_draft.trim().is_empty(),
+                            egui::Button::new("Create category"),
+                        )
+                        .clicked()
+                    {
+                        let name = self.annotation_category_draft.trim().to_string();
+                        if !self
+                            .annotation_categories
+                            .iter()
+                            .any(|category| category.name.eq_ignore_ascii_case(&name))
+                        {
+                            let color = theme::palette(self.annotation_categories.len());
+                            self.annotation_categories
+                                .push(crate::app::AnnotationCategory { name, color });
+                            self.selected_annotation_category =
+                                self.annotation_categories.len() - 1;
+                        }
+                        self.annotation_category_draft.clear();
+                    }
+                });
+                for annotation in self.annotations.iter().rev().take(8) {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("● {}", annotation.category))
+                                .color(annotation.color)
+                                .strong(),
+                        );
+                        ui.label(&annotation.note);
+                        let elapsed = self
+                            .experiment_started
+                            .map(|start| annotation.at.saturating_duration_since(start).as_secs())
+                            .unwrap_or(0);
+                        ui.label(
+                            RichText::new(format!("T+{:02}:{:02}", elapsed / 60, elapsed % 60))
+                                .color(theme::muted_text()),
+                        );
+                    });
+                }
+            });
+    }
+
+    fn show_threshold_controls(&mut self, ui: &mut egui::Ui) {
+        egui::CollapsingHeader::new(format!("Graph thresholds · {}", self.thresholds.len()))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.threshold_label_draft)
+                            .hint_text("Label")
+                            .desired_width(120.0),
+                    );
+                    egui::ComboBox::from_id_salt("threshold_measurement")
+                        .selected_text(chart_value_name(self.threshold_measurement_draft))
+                        .show_ui(ui, |ui| {
+                            for value in [
+                                ChartValue::Moisture,
+                                ChartValue::Temperature,
+                                ChartValue::Ec,
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.threshold_measurement_draft,
+                                    value,
+                                    chart_value_name(value),
+                                );
+                            }
+                        });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.threshold_value_draft)
+                            .hint_text("Value")
+                            .desired_width(90.0),
+                    );
+                    ui.color_edit_button_srgba(&mut self.threshold_color_draft);
+                    if ui
+                        .add_enabled(
+                            !self.threshold_value_draft.trim().is_empty(),
+                            egui::Button::new("Add line"),
+                        )
+                        .clicked()
+                    {
+                        if let Ok(value) = self.threshold_value_draft.trim().parse::<f32>() {
+                            if value.is_finite() {
+                                let label = if self.threshold_label_draft.trim().is_empty() {
+                                    format!("Threshold {}", self.thresholds.len() + 1)
+                                } else {
+                                    self.threshold_label_draft.trim().to_string()
+                                };
+                                self.thresholds.push(Threshold {
+                                    label,
+                                    value,
+                                    measurement: self.threshold_measurement_draft,
+                                    color: self.threshold_color_draft,
+                                    visible: true,
+                                });
+                                self.threshold_label_draft.clear();
+                                self.threshold_value_draft.clear();
+                            }
+                        }
+                    }
+                });
+                let mut remove = Vec::new();
+                for (index, threshold) in self.thresholds.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut threshold.visible, "");
+                        ui.label(RichText::new("━━").color(threshold.color));
+                        ui.label(format!(
+                            "{} · {} · {}",
+                            threshold.label,
+                            chart_value_name(threshold.measurement),
+                            threshold.value
+                        ));
+                        if threshold.measurement != self.chart_value {
+                            ui.label(
+                                RichText::new("(hidden for current graph)")
+                                    .color(theme::muted_text())
+                                    .small(),
+                            );
+                        }
+                        if ui.small_button("×").clicked() {
+                            remove.push(index);
+                        }
+                    });
+                }
+                for index in remove.into_iter().rev() {
+                    self.thresholds.remove(index);
+                }
+            });
     }
 }
 

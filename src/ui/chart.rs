@@ -2,7 +2,7 @@ use eframe::egui::{self, Color32, RichText};
 use std::time::{Duration, Instant};
 
 use crate::{
-    app::{ChartRange, ChartValue, Sensor},
+    app::{Annotation, ChartRange, ChartValue, Sensor, Threshold},
     ui::theme,
 };
 
@@ -11,6 +11,8 @@ pub(super) fn draw_trend(
     sensors: &[Sensor],
     value: ChartValue,
     range: ChartRange,
+    annotations: &[Annotation],
+    thresholds: &[Threshold],
 ) {
     let now = Instant::now();
     let window = range.seconds().map(Duration::from_secs);
@@ -74,6 +76,10 @@ pub(super) fn draw_trend(
         return;
     }
 
+    let active_thresholds: Vec<_> = thresholds
+        .iter()
+        .filter(|threshold| threshold.visible && threshold.measurement == value)
+        .collect();
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
     for (_, _, points) in &series {
@@ -81,6 +87,10 @@ pub(super) fn draw_trend(
             min_y = min_y.min(*y);
             max_y = max_y.max(*y);
         }
+    }
+    for threshold in &active_thresholds {
+        min_y = min_y.min(threshold.value);
+        max_y = max_y.max(threshold.value);
     }
     if (max_y - min_y).abs() < f32::EPSILON {
         min_y -= 0.5;
@@ -93,6 +103,34 @@ pub(super) fn draw_trend(
             [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
             egui::Stroke::new(1.0_f32, theme::border()),
         );
+    }
+    for threshold in &active_thresholds {
+        let y = plot.bottom() - ((threshold.value - min_y) / (max_y - min_y)) * plot.height();
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            egui::Stroke::new(1.5_f32, threshold.color),
+        );
+        painter.text(
+            egui::pos2(plot.right() - 4.0, y - 3.0),
+            egui::Align2::RIGHT_BOTTOM,
+            format!("{} · {}", threshold.label, threshold.value),
+            egui::FontId::proportional(theme::FONT_SMALL),
+            threshold.color,
+        );
+    }
+    for annotation in annotations
+        .iter()
+        .filter(|annotation| annotation.at >= start)
+    {
+        let x = annotation.at.saturating_duration_since(start).as_secs_f32() / span.as_secs_f32();
+        if (0.0..=1.0).contains(&x) {
+            let x = egui::lerp(plot.left()..=plot.right(), x);
+            painter.line_segment(
+                [egui::pos2(x, plot.top()), egui::pos2(x, plot.bottom())],
+                egui::Stroke::new(1.5_f32, annotation.color),
+            );
+            painter.circle_filled(egui::pos2(x, plot.top() + 5.0), 4.0, annotation.color);
+        }
     }
     painter.text(
         egui::pos2(rect.left() + 5.0, plot.top()),
@@ -173,8 +211,19 @@ pub(super) fn draw_trend(
         }
     });
     if let (Some(pointer), Some(x)) = (scrub_pos, scrub_x) {
+        let nearby_annotations: Vec<_> = annotations
+            .iter()
+            .filter(|annotation| annotation.at >= start && annotation.at <= now)
+            .filter(|annotation| {
+                let annotation_x = annotation.at.saturating_duration_since(start).as_secs_f32()
+                    / span.as_secs_f32();
+                (annotation_x - x).abs() * plot.width() <= 12.0
+            })
+            .collect();
         let tip_width = 220.0;
-        let tip_height = (32.0 + series.len() as f32 * 22.0).min(rect.height() - 12.0);
+        let tip_height =
+            (32.0 + series.len() as f32 * 22.0 + nearby_annotations.len() as f32 * 36.0)
+                .min(rect.height() - 12.0);
         let tip_x = if pointer.x + tip_width + 12.0 <= rect.right() {
             pointer.x + 10.0
         } else {
@@ -203,7 +252,7 @@ pub(super) fn draw_trend(
                     ui.set_width(tip_width);
                     ui.strong(format!("{} ago", ago_label(age)));
                     egui::ScrollArea::vertical()
-                        .max_height(210.0)
+                        .max_height((rect.height() - 24.0).max(80.0))
                         .show(ui, |ui| {
                             for (name, color, points) in &series {
                                 if let Some((_, reading_value)) = nearest_point(points, x) {
@@ -228,6 +277,18 @@ pub(super) fn draw_trend(
                                             },
                                         );
                                     });
+                                }
+                            }
+                            if !nearby_annotations.is_empty() {
+                                ui.separator();
+                                for annotation in &nearby_annotations {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}: {}",
+                                            annotation.category, annotation.note
+                                        ))
+                                        .color(annotation.color),
+                                    );
                                 }
                             }
                         });
